@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>OLED Companion Bot Pomodoro</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #1e1e1e; color: white; text-align: center; padding: 2rem; }
+    .timer-display { font-size: 5rem; font-weight: bold; margin: 0.5rem 0; font-variant-numeric: tabular-nums; }
+    .controls-card { background: #2a2a2a; padding: 1.5rem; border-radius: 8px; max-width: 400px; margin: 0 auto 1.5rem; display: flex; flex-direction: column; gap: 12px; text-align: left; }
+    .input-group { display: flex; flex-direction: column; gap: 4px; }
+    .input-row { display: flex; gap: 10px; }
+    .input-row > div { flex: 1; }
+    input { padding: 8px; border-radius: 4px; border: 1px solid #444; background: #111; color: white; }
+    button { padding: 10px 20px; font-size: 1rem; cursor: pointer; margin: 5px; border: none; border-radius: 5px; font-weight: bold; }
+    .primary { background: #28a745; color: white; }
+    .danger { background: #dc3545; color: white; }
+    .serial-btn { background: #007bff; color: white; }
+    #status { color: #aaa; margin-bottom: 1rem; }
+  </style>
+</head>
+<body>
+
+  <button class="serial-btn" onclick="connect()">Connect Display</button>
+  <div id="status">Not Connected</div>
+
+  <div class="controls-card">
+    <div class="input-group">
+      <label>Current Task Tag:</label>
+      <input type="text" id="taskInput" value="Coding" maxlength="12" oninput="sendToOLED()">
+    </div>
+    <div class="input-row">
+      <div class="input-group">
+        <label>Work (mins):</label>
+        <input type="number" id="workMins" value="25" min="1" max="120" onchange="resetTimer()">
+      </div>
+      <div class="input-group">
+        <label>Break (mins):</label>
+        <input type="number" id="breakMins" value="5" min="1" max="60" onchange="resetTimer()">
+      </div>
+    </div>
+  </div>
+
+  <h2 id="modeLabel">Work</h2>
+  <div class="timer-display" id="timeLabel">25:00</div>
+  
+  <div>
+    <button class="primary" onclick="toggleTimer()">Start / Pause</button>
+    <button class="danger" onclick="resetTimer()">Reset</button>
+  </div>
+
+  <script>
+    let port = null;
+    let writer = null;
+    const encoder = new TextEncoder();
+
+    let isWorkMode = true;
+    let isRunning = false;
+    let timerInterval = null;
+    
+    let workDuration = 25 * 60;
+    let breakDuration = 5 * 60;
+    let timeLeft = workDuration;
+
+    async function connect() {
+      try {
+        port = await navigator.serial.requestPort();
+        await port.open({ baudRate: 115200 });
+        writer = port.writable.getWriter();
+        document.getElementById('status').innerText = "Connected to OLED";
+        sendToOLED();
+      } catch (e) {
+        console.log("Connection failed or cancelled:", e);
+      }
+    }
+
+    async function sendToOLED() {
+  if (!writer) return;
+
+  const totalTime = isWorkMode ? workDuration : breakDuration;
+  const elapsed = totalTime - timeLeft;
+  const percentage = Math.min(100, Math.max(0, Math.floor((elapsed / totalTime) * 100)));
+  const taskStr = document.getElementById('taskInput').value.trim() || "Focus Task";
+
+  // Format payload: "45|Coding Main Feature\n"
+  const payload = `${percentage}|${taskStr}\n`;
+  
+  try {
+    await writer.write(encoder.encode(payload));
+  } catch (e) {
+    console.log("Write error:", e);
+  }
+}
+
+    function updateUI() {
+      const mins = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+      const secs = String(timeLeft % 60).padStart(2, '0');
+      document.getElementById('timeLabel').innerText = `${mins}:${secs}`;
+      document.getElementById('modeLabel').innerText = isWorkMode ? "Work" : "Break";
+    }
+
+    function toggleTimer() {
+      isRunning = !isRunning;
+      if (isRunning) {
+        timerInterval = setInterval(() => {
+          if (timeLeft > 0) {
+            timeLeft--;
+          } else {
+            isWorkMode = !isWorkMode;
+            timeLeft = isWorkMode ? workDuration : breakDuration;
+          }
+          updateUI();
+          sendToOLED();
+        }, 1000);
+      } else {
+        clearInterval(timerInterval);
+      }
+    }
+
+    function resetTimer() {
+      clearInterval(timerInterval);
+      isRunning = false;
+      isWorkMode = true;
+      
+      const workVal = parseInt(document.getElementById('workMins').value) || 25;
+      const breakVal = parseInt(document.getElementById('breakMins').value) || 5;
+      
+      workDuration = workVal * 60;
+      breakDuration = breakVal * 60;
+      timeLeft = workDuration;
+      
+      updateUI();
+      sendToOLED();
+    }
+  </script>
+</body>
+</html>
